@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>化工传质动画演示</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 p-4">
+  <div class="max-w-4xl mx-auto">
+    <h1 class="text-xl font-bold mb-2">化工传质：平衡与速率的对立统一</h1>
+    <p class="text-sm text-gray-600 mb-4">微观粒子 + 宏观曲线演示</p>
+
+    <div class="flex flex-col md:flex-row gap-4">
+      <div class="flex-1">
+        <canvas id="canvas" width="500" height="300" class="border bg-white w-full"></canvas>
+        
+        <div class="mt-3 flex gap-2">
+          <button id="start" class="px-3 py-1 bg-blue-600 text-white rounded">开始</button>
+          <button id="pause" class="px-3 py-1 bg-amber-500 text-white rounded">暂停</button>
+          <button id="reset" class="px-3 py-1 bg-gray-500 text-white rounded">重置</button>
+        </div>
+      </div>
+
+      <div class="w-full md:w-[280px]">
+        <div class="border p-2 bg-white rounded mb-3">
+          <h3 class="text-sm font-semibold mb-1">浓度曲线</h3>
+          <svg id="chart" width="260" height="150" class="border bg-white"></svg>
+        </div>
+
+        <div class="border p-2 bg-blue-50 rounded text-sm">
+          <div id="text" class="font-semibold text-blue-800">准备开始传质演示</div>
+          <div id="desc" class="text-gray-700 mt-1 text-xs">点击开始观察浓度变化与粒子运动</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const K = 0.04;
+const MAX_TIME = 100;
+let time = 0;
+let playing = false;
+let rafId;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const midY = H / 2;
+
+let particles = [];
+for (let i=0; i<300; i++){
+  particles.push({
+    x: Math.random()*W,
+    y: Math.random()*midY,
+    vx: (Math.random()-0.5)*1.5,
+    vy: (Math.random()-0.5)*1.5,
+    phase: 'A'
+  })
+}
+
+function calc(t){
+  const CA = 0.5 + 0.5*Math.exp(-K*t);
+  const CB = 0.5 - 0.5*Math.exp(-K*t);
+  return { CA, CB, rate: CA-CB };
+}
+
+function drawArrow(ctx, x1,y1,x2,y2,w,color){
+  ctx.fillStyle = color;
+  ctx.lineWidth = w;
+  ctx.beginPath();
+  ctx.moveTo(x1,y1);
+  ctx.lineTo(x2,y2);
+  ctx.stroke();
+  const dx = x2-x1, dy = y2-y1;
+  const len = Math.hypot(dx,dy);
+  const hd = w*2;
+  const ax = x2 - dx*hd/len, ay = y2 - dy*hd/len;
+  ctx.beginPath();
+  ctx.moveTo(x2,y2);
+  ctx.lineTo(ax - dy*hd/len, ay + dx*hd/len);
+  ctx.lineTo(ax + dy*hd/len, ay - dx*hd/len);
+  ctx.fill();
+}
+
+function update(){
+  if(!playing) return;
+  time += 0.15;
+  if(time >= MAX_TIME) { playing = false; return; }
+  
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = '#eff6ff'; ctx.fillRect(0,0,W,midY);
+  ctx.fillStyle = '#f0fdf4'; ctx.fillRect(0,midY,W,midY);
+  
+  ctx.setLineDash([5,5]);
+  ctx.strokeStyle='#94a3b8'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(0,midY); ctx.lineTo(W,midY); ctx.stroke();
+  ctx.setLineDash([]);
+  
+  const { CA, CB, rate } = calc(time);
+  const targetA = Math.round(CA * particles.length);
+  let cntA = particles.filter(p=>p.phase==='A').length;
+
+  particles.forEach(p=>{
+    p.x += p.vx; p.y += p.vy;
+    if(p.x<0||p.x>W) p.vx*=-1;
+
+    if(p.phase==='A'){
+      if(p.y<0) p.vy*=-1;
+      if(p.y > midY-4){
+        if(cntA > targetA && Math.random()<0.08){
+          p.phase='B'; cntA--; p.vy=Math.abs(p.vy);
+        } else { p.vy*=-1; p.y=midY-4; }
+      }
+    }else{
+      if(p.y>H) p.vy*=-1;
+      if(p.y < midY+4){
+        if(cntA < targetA && Math.random()<0.08){
+          p.phase='A'; cntA++; p.vy=-Math.abs(p.vy);
+        } else { p.vy*=-1; p.y=midY+4; }
+      }
+    }
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,3,0,Math.PI*2);
+    ctx.fillStyle = p.phase==='A'?'#3b82f6':'#22c55e';
+    ctx.fill();
+  });
+
+  const cx = W/2;
+  drawArrow(ctx,cx-40,midY-30,cx-40,midY+30,CA*12,'rgba(59,130,246,0.4)');
+  drawArrow(ctx,cx+40,midY+30,cx+40,midY-30,CB*12,'rgba(34,197,94,0.4)');
+  if(rate>0.02) drawArrow(ctx,cx,midY-40,cx,midY+40,rate*20,'rgba(239,68,68,0.7)');
+
+  updateChart();
+  updateText();
+  rafId = requestAnimationFrame(update);
+}
+
+function updateChart(){
+  const svg = document.getElementById('chart');
+  svg.innerHTML = '';
+  const ns = "http://www.w3.org/2000/svg";
+  const ptsA=[], ptsB=[], ptsR=[];
+  for(let t=0;t<=100;t+=2){
+    const {CA,CB,rate}=calc(t);
+    const x=(t/100)*240;
+    ptsA.push(`${x},${120-CA*100}`);
+    ptsB.push(`${x},${120-CB*100}`);
+    ptsR.push(`${x},${120-rate*100}`);
+  }
+  const pA = document.createElementNS(ns,'polyline');
+  pA.setAttribute('points',ptsA.join(' '));
+  pA.setAttribute('fill','none');
+  pA.setAttribute('stroke','#3b82f6');
+  pA.setAttribute('stroke-width','2');
+  svg.appendChild(pA);
+
+  const pB = document.createElementNS(ns,'polyline');
+  pB.setAttribute('points',ptsB.join(' '));
+  pB.setAttribute('fill','none');
+  pB.setAttribute('stroke','#22c55e');
+  pB.setAttribute('stroke-width','2');
+  svg.appendChild(pB);
+
+  const pR = document.createElementNS(ns,'polyline');
+  pR.setAttribute('points',ptsR.join(' '));
+  pR.setAttribute('fill','none');
+  pR.setAttribute('stroke','#ef4444');
+  pR.setAttribute('stroke-width','2');
+  pR.setAttribute('stroke-dasharray','4,4');
+  svg.appendChild(pR);
+
+  const curX = (time/100)*240;
+  const line = document.createElementNS(ns,'line');
+  line.setAttribute('x1',curX); line.setAttribute('y1',0);
+  line.setAttribute('x2',curX); line.setAttribute('y2',120);
+  line.setAttribute('stroke','#94a3b8');
+  svg.appendChild(line);
+}
+
+function updateText(){
+  const t = document.getElementById('text');
+  const d = document.getElementById('desc');
+  if(time<15){
+    t.textContent='初期：浓度差大，速率快';
+    d.textContent='两相远离平衡，推动力强，传质效率最高';
+  }else if(time<60){
+    t.textContent='中期：趋近平衡，速率下降';
+    d.textContent='浓度差缩小，推动力衰减，净传质速率变慢';
+  }else{
+    t.textContent='末期：动态平衡，净速率≈0';
+    d.textContent='微观仍有交换，宏观浓度不再变化';
+  }
+}
+
+document.getElementById('start').onclick=()=>{playing=true; loop();}
+document.getElementById('pause').onclick=()=>{playing=false;}
+document.getElementById('reset').onclick=()=>{
+  playing=false; time=0; update();
+}
+
+function loop(){ rafId=requestAnimationFrame(update); }
+update();
+</script>
+</body>
+</html>
